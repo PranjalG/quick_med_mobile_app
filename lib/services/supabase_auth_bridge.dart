@@ -13,9 +13,11 @@ class SupabaseSessionException implements Exception {
 /// Shown when Supabase treats the signed-in user as anonymous because their
 /// Firebase token has no `role: authenticated` claim, so RPCs granted only
 /// to `authenticated` (checkout) fail with "permission denied for function".
-const String guestRoleMessage =
-    'Ordering isn\'t enabled for your account yet — the server sees you as a '
-    'guest. Sign out and back in; if it persists, contact support.';
+const String guestRoleMessage = kDebugMode
+    ? 'The server denied this request (permission denied for function). '
+        'Run supabase/migrations/013_firebase_anon_access.sql in the Supabase '
+        'SQL Editor.'
+    : 'We couldn\'t complete this right now. Please try again in a moment.';
 
 /// True for Postgres "permission denied for function …" errors, which is how
 /// a missing `role: authenticated` claim shows up on checkout RPCs.
@@ -49,9 +51,8 @@ class SupabaseAuthBridge {
       if (result.claims?['role'] != 'authenticated') {
         debugPrint(
           'Firebase ID token has no role: "authenticated" claim, so Supabase '
-          'treats this user as anon and checkout RPCs will be denied. Set the '
-          'claim with the Firebase Admin SDK (see Supabase docs: Third-party '
-          'auth → Firebase).',
+          'runs requests as anon. Checkout and prescription uploads need '
+          'supabase/migrations/013_firebase_anon_access.sql applied.',
         );
       }
     } on FirebaseAuthException catch (error) {

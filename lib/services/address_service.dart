@@ -73,6 +73,9 @@ class AddressService {
           'Apply supabase/migrations/010_ensure_delivery_address.sql',
         );
       } else {
+        debugPrint(
+          'ensure_delivery_address failed: ${error.code} ${error.message}',
+        );
         throw AddressException(_friendlyRpc(error));
       }
     }

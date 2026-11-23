@@ -36,10 +36,8 @@ class ProfileCubit extends Cubit<ProfileState> {
   Future<void> saveProfile(UserProfile profile) async {
     emit(ProfileUpdating(profile: profile));
     try {
-      final savedToServer = await _profileService.saveProfile(profile);
-      emit(
-        ProfileUpdateSuccess(profile: profile, savedToServer: savedToServer),
-      );
+      final syncStatus = await _profileService.saveProfile(profile);
+      emit(ProfileUpdateSuccess(profile: profile, syncStatus: syncStatus));
       emit(ProfileLoaded(profile: profile));
     } catch (e) {
       emit(ProfileError(message: e.toString()));

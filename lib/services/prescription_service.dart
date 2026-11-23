@@ -140,34 +140,68 @@ class PrescriptionService {
           .single();
       return Prescription.fromJson(row);
     } on PostgrestException catch (error) {
-      debugPrint('prescription row insert failed: ${error.message}');
+      debugPrint(
+        'prescription row insert failed: ${error.code} ${error.message}',
+      );
+      await _removeOrphan(path);
       throw PrescriptionException(_friendlyPostgrest(error));
+    } catch (error) {
+      debugPrint('prescription row insert failed: $error');
+      await _removeOrphan(path);
+      throw const PrescriptionException(
+        'Could not save the prescription. Check your connection and try again.',
+      );
     }
   }
+
+  /// Deletes an image whose `prescriptions` row could not be created, so the
+  /// bucket does not fill up with files nothing points to. Best effort.
+  Future<void> _removeOrphan(String path) async {
+    try {
+      await _client.storage.from(bucket).remove([path]);
+    } catch (error) {
+      debugPrint('could not remove orphaned prescription image $path: $error');
+    }
+  }
+
+  static const String _setupHint =
+      'run supabase/migrations/013_firebase_anon_access.sql in the Supabase '
+      'SQL Editor';
 
   String _friendlyStorage(StorageException error) {
     final code = error.statusCode ?? '';
     final message = error.message.toLowerCase();
-    if (code == '404' || message.contains('bucket')) {
-      return 'Prescription storage is not set up. Apply migration 007 on Supabase.';
-    }
-    if (code == '403' ||
-        message.contains('row-level security') ||
-        message.contains('jwt')) {
-      return 'Upload blocked — app could not verify your login with Supabase. '
-          'Enable Firebase under Supabase Third-party auth, then sign out and sign in again.';
-    }
     if (message.contains('mime') || message.contains('mimetype')) {
-      return 'That image type is not supported. Use JPG or PNG.';
+      return 'That image type is not supported. Use JPG, PNG or WebP.';
     }
-    return 'Could not upload the prescription. Please try again.';
+    if (message.contains('size') || code == '413') {
+      return 'That image is larger than 10 MB. Choose a smaller photo.';
+    }
+    // Storage reports both a missing bucket and an RLS denial as "not found"
+    // to callers who cannot see the bucket, so treat them together.
+    if (code == '403' ||
+        code == '404' ||
+        message.contains('row-level security') ||
+        message.contains('bucket') ||
+        message.contains('unauthorized')) {
+      return kDebugMode
+          ? 'Upload blocked by Supabase Storage — make sure migration 007 '
+              '(bucket) is applied, then $_setupHint.'
+          : 'We couldn\'t upload your prescription right now. Please try again '
+              'later.';
+    }
+    return 'Could not upload the prescription. Check your connection and try '
+        'again.';
   }
 
   String _friendlyPostgrest(PostgrestException error) {
     return switch (error.code) {
-      '42501' =>
-        'Upload blocked. Complete profile setup, then sign out and sign in again.',
-      '23503' => 'Profile not found. Complete profile setup and try again.',
+      '42501' => kDebugMode
+          ? 'Saving the prescription was blocked (permission). $_setupHint.'
+          : 'We couldn\'t save your prescription right now. Please try again.',
+      '23503' =>
+        'Your profile isn\'t on our server yet. Open Profile, pull down to '
+            'refresh, then try again.',
       _ => 'The image uploaded but could not be saved. Please try again.',
     };
   }

@@ -21,10 +21,23 @@ class _HomeScreenState extends State<HomeScreen>
     with SingleTickerProviderStateMixin {
   late TabController tabController;
   late HomeBloc _homeBloc;
+  late final ProfileCubit _profileCubit;
+  late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     _homeBloc = HomeBloc();
+    _profileCubit = ProfileCubit();
+    final userId = AuthService.currentUserId;
+    if (userId != null) _profileCubit.loadProfile(userId);
+
+    // Coming back to the app is when a lost connection is most likely to be
+    // back, so retry any profile change that is still only on the phone.
+    _lifecycle = AppLifecycleListener(onResume: () {
+      final uid = AuthService.currentUserId;
+      if (uid != null) _profileCubit.refreshProfile(uid);
+    });
+
     tabController = TabController(length: 3, vsync: this);
     tabController.addListener(() {
       _homeBloc.add(TabIndexChangeEvent(index: tabController.index));
@@ -34,6 +47,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     tabController.dispose();
     super.dispose();
   }
@@ -43,16 +57,7 @@ class _HomeScreenState extends State<HomeScreen>
     return MultiBlocProvider(
       providers: [
         BlocProvider(create: (context) => _homeBloc),
-        BlocProvider(
-          create: (context) {
-            final cubit = ProfileCubit();
-            final userId = AuthService.currentUserId;
-            if (userId != null) {
-              cubit.loadProfile(userId);
-            }
-            return cubit;
-          },
-        ),
+        BlocProvider(create: (context) => _profileCubit),
         BlocProvider(create: (context) => CatalogueCubit()..load()),
       ],
       child: BlocConsumer<HomeBloc, HomeState>(

@@ -35,18 +35,19 @@ class ProfileUpdating extends ProfileState {
 class ProfileUpdateSuccess extends ProfileState {
   final UserProfile profile;
 
-  /// `false` when the change was only saved on this phone because Supabase
-  /// rejected or could not be reached. Server features (e.g. checkout) do not
-  /// see the change until a later sync succeeds.
-  final bool savedToServer;
+  /// Whether the change reached Supabase. Anything but `synced` means it is
+  /// only on this phone, so server features (e.g. checkout) do not see it yet.
+  final ProfileSyncStatus syncStatus;
 
   const ProfileUpdateSuccess({
     required this.profile,
-    this.savedToServer = true,
+    this.syncStatus = ProfileSyncStatus.synced,
   });
 
+  bool get savedToServer => syncStatus == ProfileSyncStatus.synced;
+
   @override
-  List<Object?> get props => [profile, savedToServer];
+  List<Object?> get props => [profile, syncStatus];
 }
 
 class ProfileError extends ProfileState {

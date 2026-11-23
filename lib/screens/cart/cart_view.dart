@@ -12,7 +12,9 @@ import 'package:quick_med/utils/screen_size.dart';
 import 'package:quick_med/services/auth_service.dart';
 import 'package:quick_med/services/supabase_auth_bridge.dart';
 import 'package:quick_med/services/order_service.dart';
+import 'package:quick_med/services/profile_service.dart';
 import 'package:quick_med/utils/prescription_upload_flow.dart';
+import 'package:quick_med/utils/profile_sync_messages.dart';
 
 /// The real cart.
 ///
@@ -28,6 +30,7 @@ class CartView extends StatefulWidget {
 class _CartViewState extends State<CartView> {
   final OrderService _orders = OrderService();
   final AddressService _addresses = AddressService();
+  final ProfileService _profiles = ProfileService();
 
   bool _placing = false;
 
@@ -41,6 +44,17 @@ class _CartViewState extends State<CartView> {
     setState(() => _placing = true);
     try {
       await SupabaseAuthBridge.syncSessionFromFirebase(forceRefresh: true);
+
+      // Checkout reads the address from the server, so push any edit that is
+      // still only on this phone first. Ordering against an older server copy
+      // could send the rider to the wrong place.
+      final syncStatus = await _profiles.syncPending(uid);
+      final problem = profileSyncProblem(syncStatus);
+      if (problem != null) {
+        _toast('Your latest address isn\'t on our server yet. $problem');
+        return;
+      }
+
       final address = await _addresses.ensureDefault(uid);
       final placed = await _orders.placeOrder(
         lines: cart.lines,
@@ -233,7 +247,8 @@ class _CartViewState extends State<CartView> {
                 if (m.rxRequired) ...[
                   const SizedBox(height: AppSpacing.xs),
                   Text('Prescription required',
-                      style: text.labelSmall?.copyWith(color: AppColors.accent)),
+                      style:
+                          text.labelSmall?.copyWith(color: AppColors.accent)),
                 ],
                 const SizedBox(height: AppSpacing.sm),
                 Text('Rs ${line.lineTotal.toStringAsFixed(2)}',
@@ -296,8 +311,8 @@ class _CartViewState extends State<CartView> {
               children: [
                 Text('You save', style: text.bodyLarge),
                 Text('Rs ${cart.savings.toStringAsFixed(2)}',
-                    style: text.bodyLarge
-                        ?.copyWith(color: AppColors.brandGreen)),
+                    style:
+                        text.bodyLarge?.copyWith(color: AppColors.brandGreen)),
               ],
             ),
           ],

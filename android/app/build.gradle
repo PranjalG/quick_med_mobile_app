@@ -26,9 +26,14 @@ if (flutterVersionName == null) {
     flutterVersionName = "1.0"
 }
 
-// Maps SDK key — set google.maps.apiKey in android/local.properties (not committed).
-def googleMapsApiKey = localProperties.getProperty("google.maps.apiKey")
-if (googleMapsApiKey == null) {
+// Maps SDK key — set google.maps.apiKey in android/local.properties (not
+// committed), or the GOOGLE_MAPS_API_KEY environment variable for CI.
+def googleMapsApiKey = localProperties.getProperty("google.maps.apiKey") ?: System.getenv("GOOGLE_MAPS_API_KEY")
+if (!googleMapsApiKey?.trim()) {
+    logger.warn("WARNING: google.maps.apiKey is not set in android/local.properties. " +
+            "Google Maps cannot load tiles; the app shows a 'map unavailable' placeholder.")
+    // Placeholder keeps the Maps SDK from crashing on a missing key. It must
+    // match PLACEHOLDER_KEY in MainActivity.kt.
     googleMapsApiKey = "AIzaSyDummyKeyForDevelopment123"
 }
 

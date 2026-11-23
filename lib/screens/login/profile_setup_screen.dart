@@ -14,6 +14,8 @@ import 'package:quick_med/utils/screen_size.dart';
 import 'package:quick_med/constants/kota_areas.dart';
 import 'package:quick_med/custom_components/custom_text_field.dart';
 import 'package:quick_med/custom_components/delivery_location_picker.dart';
+import 'package:quick_med/utils/profile_completeness.dart';
+import 'package:quick_med/utils/profile_sync_messages.dart';
 
 class ProfileSetupScreen extends StatelessWidget {
   const ProfileSetupScreen({super.key});
@@ -48,6 +50,10 @@ class _ProfileSetupViewState extends State<ProfileSetupView> {
   final _addressController = TextEditingController();
 
   String? _selectedKotaArea;
+
+  /// Set once this screen has navigated away, so the success and loaded
+  /// states that follow a save do not navigate twice.
+  bool _leaving = false;
 
   // Values filled in from the map pin. Moving the pin may replace these, but
   // never something the user typed or picked themselves.
@@ -129,6 +135,13 @@ class _ProfileSetupViewState extends State<ProfileSetupView> {
     return BlocConsumer<ProfileCubit, ProfileState>(
       listener: (context, state) {
         if (state is ProfileLoaded) {
+          // Setup is one-time. A returning user who already finished it goes
+          // straight home; the address is edited from the Profile tab.
+          if (!_leaving && isProfileComplete(state.profile)) {
+            _leaving = true;
+            context.go('/home_screen');
+            return;
+          }
           // If we loaded existing profile data, prefill
           if (_nameController.text.isEmpty) {
             _nameController.text = state.profile.name;
@@ -156,14 +169,13 @@ class _ProfileSetupViewState extends State<ProfileSetupView> {
             });
           }
         } else if (state is ProfileUpdateSuccess) {
+          if (_leaving) return;
+          _leaving = true;
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
-                state.savedToServer
-                    ? 'Profile saved successfully! Welcome to QuickMed.'
-                    : 'Profile saved on this phone only — we could not reach '
-                        'the server. Your address can\'t be used for orders '
-                        'until it syncs.',
+                profileSyncProblem(state.syncStatus) ??
+                    'Profile saved successfully! Welcome to QuickMed.',
               ),
               backgroundColor:
                   state.savedToServer ? AppColors.brandGreen : AppColors.accent,

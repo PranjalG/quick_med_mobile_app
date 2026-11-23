@@ -1,0 +1,22 @@
+# Tasks — Profile sync, order placement, prescription upload
+
+- [x] 1. Server migration
+  - [x] 1.1 Write `supabase/migrations/013_firebase_anon_access.sql` (columns, grants, storage policies, schema reload). _R1.1, R2.1, R3.1, R4_
+- [x] 2. Profile sync
+  - [x] 2.1 `ProfileSyncStatus` + error classification in `ProfileService`; `saveProfile` returns it. _R1.3_
+  - [x] 2.2 `syncPending(uid)`; call from `fetchProfile` and on app resume. _R1.2_
+  - [x] 2.3 Carry the status through `ProfileUpdateSuccess`; per-status messages on Profile and setup screens. _R1.3_
+- [x] 3. Order placement
+  - [x] 3.1 Sync pending profile before checkout; stop with a clear message if still unsynced. _R2.2, R2.3_
+  - [x] 3.2 Actionable checkout error messages. _R2.3_
+- [x] 4. Prescription upload
+  - [x] 4.1 Remove the uploaded image when the row insert fails. _R3.2_
+  - [x] 4.2 Accurate upload error messages. _R3.3_
+- [ ] 5. Verify
+  - [x] 5.1 `flutter analyze` + `flutter test`.
+  - [x] 5.2 User runs 011 → 012 → 013 in Supabase SQL Editor.
+  - [ ] 5.3 On-device test of all three flows; check logcat.
+    - Profile sync: passed. Prescription upload: passed.
+    - Order: failed with `42702 column reference "order_id" is ambiguous` in `place_order` (012).
+  - [x] 5.4 Fix: `014_fix_place_order_ambiguous_order_id.sql` adds `#variable_conflict use_column`. User ran it. _R2.1_
+  - [ ] 5.5 Order then failed with `column reference "lat" is ambiguous` in `ensure_delivery_address` (011): the pre-existing `addresses` table has its own `lat`/`lng` columns. Fix: `016_fix_ensure_delivery_address_ambiguous_lat.sql` renames the variables and fills both coordinate pairs; `AddressService` now logs RPC errors. User runs it; re-test order. _R2.1_

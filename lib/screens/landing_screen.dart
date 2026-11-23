@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
-import 'package:quick_med/blocs/cart_cubit/cart_cubit.dart';
+import 'package:quick_med/custom_components/medicine/medicine_card.dart';
 import 'package:quick_med/utils/prescription_upload_flow.dart';
 import 'package:quick_med/blocs/catalogue_cubit/catalogue_cubit.dart';
 import 'package:quick_med/models/category_model.dart';
@@ -691,147 +691,16 @@ class _CategoryRow extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.md),
         SizedBox(
-          height: 186,
+          height: medicineCardHeight(context),
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
+            padding: medicineRowPadding,
             itemCount: medicines.length,
             separatorBuilder: (_, __) => const SizedBox(width: AppSpacing.md),
-            itemBuilder: (context, i) => _MedicineCard(medicine: medicines[i]),
+            itemBuilder: (context, i) => MedicineCard(medicine: medicines[i]),
           ),
         ),
       ],
-    );
-  }
-}
-
-class _MedicineCard extends StatelessWidget {
-  final Medicine medicine;
-
-  const _MedicineCard({required this.medicine});
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final outOfStock = medicine.isOutOfStock;
-
-    return Opacity(
-      opacity: outOfStock ? 0.55 : 1,
-      child: Container(
-        width: 156,
-        padding: const EdgeInsets.all(AppSpacing.md),
-        decoration: BoxDecoration(
-          color: AppColors.cardBackground,
-          borderRadius: AppRadius.lgAll,
-          border: Border.all(color: AppColors.inputBorder),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (medicine.rxRequired)
-              Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.sm, vertical: 2),
-                decoration: BoxDecoration(
-                  color: AppColors.accentLight.withValues(alpha: 0.25),
-                  borderRadius: AppRadius.smAll,
-                ),
-                child: Text('Rx',
-                    style: text.labelSmall?.copyWith(color: AppColors.accent)),
-              ),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              medicine.name,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: text.titleSmall,
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              medicine.manufacturer,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: text.bodySmall,
-            ),
-            const Spacer(),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text('Rs ${medicine.price.toStringAsFixed(0)}',
-                    style: text.titleMedium),
-                const SizedBox(width: AppSpacing.xs),
-                if (medicine.mrp > medicine.price)
-                  Text(
-                    medicine.mrp.toStringAsFixed(0),
-                    style: text.bodySmall?.copyWith(
-                      decoration: TextDecoration.lineThrough,
-                      color: AppColors.neutral,
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    outOfStock ? 'Out of stock' : medicine.discount,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.labelSmall?.copyWith(
-                      color: outOfStock ? AppColors.error : AppColors.brandTeal,
-                    ),
-                  ),
-                ),
-                if (!outOfStock)
-                  BlocBuilder<CartCubit, CartState>(
-                    builder: (context, cart) {
-                      final inCart =
-                          cart.lines.any((l) => l.medicine.id == medicine.id);
-                      return InkWell(
-                        onTap: () {
-                          context.read<CartCubit>().add(medicine);
-                          ScaffoldMessenger.of(context)
-                            ..hideCurrentSnackBar()
-                            ..showSnackBar(SnackBar(
-                              content: Text('${medicine.name} added to cart'),
-                              duration: const Duration(seconds: 2),
-                            ));
-                        },
-                        borderRadius: AppRadius.smAll,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: AppSpacing.sm, vertical: 2),
-                          decoration: BoxDecoration(
-                            gradient: inCart
-                                ? null
-                                : const LinearGradient(
-                                    colors: [
-                                      AppColors.brandGradientStart,
-                                      AppColors.brandGradientEnd,
-                                    ],
-                                  ),
-                            color: inCart ? AppColors.brandGreenLight : null,
-                            borderRadius: AppRadius.smAll,
-                          ),
-                          child: Icon(
-                            inCart
-                                ? Icons.check_rounded
-                                : Icons.add_shopping_cart_rounded,
-                            size: AppIconSize.sm,
-                            color: inCart
-                                ? AppColors.brandGreenDeep
-                                : AppColors.white,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-              ],
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

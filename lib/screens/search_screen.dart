@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 import 'package:quick_med/blocs/search_cubit/search_cubit.dart';
-import 'package:quick_med/models/medicine_model.dart';
-import 'package:quick_med/services/app_theme.dart';
 import 'package:quick_med/custom_components/custom_shimmer.dart';
+import 'package:quick_med/custom_components/medicine/medicine_card.dart';
+import 'package:quick_med/models/medicine_model.dart';
 import 'package:quick_med/services/app_colors.dart';
+import 'package:quick_med/services/app_text_styles.dart';
+import 'package:quick_med/services/app_theme.dart';
+import 'package:quick_med/utils/screen_size.dart';
 
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
@@ -31,111 +33,125 @@ class _SearchScreenState extends State<SearchScreen> {
     _cubit.queryChanged(value);
   }
 
+  void _clear() {
+    _searchController.clear();
+    _onSearchChanged('');
+  }
+
   @override
   Widget build(BuildContext context) {
     return BlocProvider.value(
       value: _cubit,
       child: Scaffold(
-      backgroundColor: AppColors.scaffoldBackground,
-      body: SafeArea(
-        child: Column(
-          children: [
-            // 1. Search Header Row
-            Padding(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
+        backgroundColor: AppColors.scaffoldBackground,
+        body: SafeArea(
+          child: Column(
+            children: [
+              _buildHeader(context),
+              Expanded(child: _buildContent()),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Same building blocks as the home screen: round icon button and the
+  /// rounded search pill.
+  Widget _buildHeader(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.md,
+        AppSpacing.xl,
+        AppSpacing.md,
+      ),
+      decoration: BoxDecoration(
+        color: AppColors.scaffoldBackground,
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.secondaryNavy.withValues(alpha: 0.05),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Material(
+            color: AppColors.cardBackground,
+            shape: const CircleBorder(),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: () => context.pop(),
+              child: const Padding(
+                padding: EdgeInsets.all(10),
+                child: Icon(
+                  Icons.arrow_back_rounded,
+                  size: AppIconSize.lg,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+              decoration: BoxDecoration(
+                color: AppColors.inputFill,
+                borderRadius: BorderRadius.circular(25),
+                border: Border.all(color: AppColors.brandTeal, width: 1.5),
+              ),
               child: Row(
                 children: [
-                  // Back Arrow Button
-                  IconButton(
-                    icon: const Icon(Icons.arrow_back_rounded,
-                        color: AppColors.textPrimary, size: 24),
-                    onPressed: () => context.pop(),
+                  const Icon(
+                    Icons.search_rounded,
+                    color: AppColors.brandTeal,
+                    size: 22,
                   ),
-                  const SizedBox(width: 4),
-                  // Search TextField Pill
+                  const SizedBox(width: AppSpacing.md),
                   Expanded(
-                    child: Container(
-                      height: 48,
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      decoration: BoxDecoration(
-                        color: AppColors.inputFill,
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(
-                          color: AppColors.inputBorder,
-                          width: 1.5,
+                    child: TextField(
+                      controller: _searchController,
+                      autofocus: true,
+                      textInputAction: TextInputAction.search,
+                      onChanged: _onSearchChanged,
+                      onSubmitted: (value) => _cubit.searchNow(value),
+                      style: AppTextStyles.inputText(context),
+                      cursorColor: AppColors.brandTeal,
+                      decoration: InputDecoration(
+                        hintText: 'Search medicines, salt or brand',
+                        hintStyle: AppTextStyles.hintText(context).copyWith(
+                          fontSize: context.fs(14),
+                        ),
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        filled: false,
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          vertical: AppSpacing.md + 2,
                         ),
                       ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _searchController,
-                              style: GoogleFonts.montserrat(
-                                fontSize: 15,
-                                color: AppColors.textPrimary,
-                                fontWeight: FontWeight.w600,
-                              ),
-                              onChanged: _onSearchChanged,
-                              decoration: InputDecoration(
-                                hintText: 'Search medicines, salt or brand',
-                                hintStyle: GoogleFonts.montserrat(
-                                  color: AppColors.textSecondary,
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                                border: InputBorder.none,
-                                isDense: true,
-                              ),
-                            ),
-                          ),
-                          if (_searchController.text.isNotEmpty)
-                            GestureDetector(
-                              onTap: () {
-                                _searchController.clear();
-                                _onSearchChanged('');
-                              },
-                              child: const Icon(Icons.close_rounded,
-                                  color: AppColors.textSecondary, size: 20),
-                            ),
-                        ],
+                    ),
+                  ),
+                  if (_searchController.text.isNotEmpty)
+                    IconButton(
+                      tooltip: 'Clear',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _clear,
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        color: AppColors.textSecondary,
+                        size: 20,
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  // Sliders / Filter Button
-                   Container(
-                    height: 40,
-                    width: 40,
-                    decoration: BoxDecoration(
-                      color: AppColors.cardBackground,
-                      borderRadius: BorderRadius.circular(20),
-                      border:
-                          Border.all(color: AppColors.inputBorder, width: 1.5),
-                    ),
-                    child: IconButton(
-                      padding: EdgeInsets.zero,
-                      icon: const Icon(Icons.tune_rounded,
-                          color: AppColors.textPrimary, size: 20),
-                      onPressed: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                              content: Text('Filter settings clicked')),
-                        );
-                      },
-                    ),
-                  ),
                 ],
               ),
             ),
-
-            // 2. Main Content Area
-            Expanded(
-              child: _buildContent(),
-            ),
-          ],
-        ),
-      ),
+          ),
+        ],
       ),
     );
   }
@@ -144,368 +160,180 @@ class _SearchScreenState extends State<SearchScreen> {
     return BlocBuilder<SearchCubit, SearchState>(
       builder: (context, state) {
         return switch (state) {
-          SearchIdle() => _buildPrompt(),
+          SearchIdle() => const _Message(
+              icon: Icons.manage_search_rounded,
+              title: 'Find your medicines',
+              body: 'Search by brand name, salt (e.g. paracetamol) or '
+                  'manufacturer.',
+            ),
           SearchLoading() => _buildShimmerLoader(),
-          SearchNoResults(:final query) => _buildNoResults(query),
-          SearchFailure(:final query, :final message) =>
-            _buildError(query, message),
+          SearchNoResults(:final query) => _Message(
+              icon: Icons.inventory_2_outlined,
+              title: 'No results for "$query"',
+              body: 'Check the spelling, or try the salt name instead of the '
+                  'brand.',
+            ),
+          SearchFailure(:final query, :final message) => _Message(
+              icon: Icons.cloud_off_rounded,
+              title: 'Search failed',
+              body: message,
+              actionLabel: 'Retry',
+              onAction: () => _cubit.searchNow(query),
+            ),
           SearchResults(:final results) => _buildResults(results),
         };
       },
     );
   }
 
-  /// Nothing typed yet.
-  Widget _buildPrompt() {
-    final text = Theme.of(context).textTheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.xl),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.search_rounded,
-                size: 80, color: AppColors.secondaryBlue.withValues(alpha: 0.4)),
-            const SizedBox(height: AppSpacing.lg),
-            Text('Search for medicines or products',
-                style: text.titleSmall, textAlign: TextAlign.center),
-            const SizedBox(height: AppSpacing.xs),
-            Text('Search by brand, salt or manufacturer',
-                style: text.bodySmall, textAlign: TextAlign.center),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildNoResults(String query) {
-    final text = Theme.of(context).textTheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.xl),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              height: 140,
-              width: 140,
-              decoration: const BoxDecoration(
-                color: AppColors.cardBackground,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.inventory_2_outlined,
-                  size: 56, color: AppColors.secondaryBlue),
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            Text('No results for "$query"',
-                style: text.titleMedium, textAlign: TextAlign.center),
-            const SizedBox(height: AppSpacing.xs),
-            Text('Check the spelling, or try the salt name instead of the brand.',
-                style: text.bodySmall, textAlign: TextAlign.center),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildError(String query, String message) {
-    final text = Theme.of(context).textTheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.xl),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(Icons.cloud_off_rounded,
-                size: 56, color: AppColors.secondaryBlue),
-            const SizedBox(height: AppSpacing.lg),
-            Text('Search failed', style: text.titleMedium),
-            const SizedBox(height: AppSpacing.xs),
-            Text(message,
-                style: text.bodySmall,
-                textAlign: TextAlign.center,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis),
-            const SizedBox(height: AppSpacing.md),
-            TextButton(
-              onPressed: () => _cubit.searchNow(query),
-              child: const Text('Retry'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _buildResults(List<Medicine> results) {
     final text = Theme.of(context).textTheme;
-    return ListView(
+    return ListView.separated(
       physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.xl, vertical: AppSpacing.sm),
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: AppSpacing.lg),
-          child: Text(
-            '${results.length} result${results.length == 1 ? '' : 's'} found',
-            style: text.bodyLarge?.copyWith(color: AppColors.textSecondary),
-          ),
-        ),
-        ...results.map(_buildProductCard),
-        const SizedBox(height: AppSpacing.xl),
-      ],
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.xl,
+        AppSpacing.lg,
+        AppSpacing.xl,
+        AppSpacing.xl,
+      ),
+      itemCount: results.length + 1,
+      separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.md),
+      itemBuilder: (context, i) {
+        if (i == 0) {
+          return Text(
+            '${results.length} result${results.length == 1 ? '' : 's'}',
+            style: text.titleSmall?.copyWith(color: AppColors.textSecondary),
+          );
+        }
+        return MedicineListTile(medicine: results[i - 1]);
+      },
     );
   }
 
+  /// Placeholder shaped like [MedicineListTile].
   Widget _buildShimmerLoader() {
     return ListView.separated(
       physics: const NeverScrollableScrollPhysics(),
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-      itemCount: 3,
-      separatorBuilder: (context, index) => const SizedBox(height: 16),
-      itemBuilder: (context, index) => Container(
-        padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.xl,
+        AppSpacing.lg,
+        AppSpacing.xl,
+        AppSpacing.xl,
+      ),
+      itemCount: 4,
+      separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.md),
+      itemBuilder: (_, __) => Container(
+        padding: const EdgeInsets.all(AppSpacing.md),
         decoration: BoxDecoration(
-          color: AppColors.cardBackground,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.inputBorder, width: 1.5),
+          color: AppColors.white,
+          borderRadius: AppRadius.lgAll,
+          border: Border.all(color: AppColors.inputBorder),
         ),
-        child: const Column(
+        child: const Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                CustomShimmer(
-                    width: 80,
-                    height: 80,
-                    borderRadius: BorderRadius.all(Radius.circular(10))),
-                SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+            CustomShimmer(width: 88, height: 88, borderRadius: AppRadius.mdAll),
+            SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  CustomShimmer(width: 160, height: 14),
+                  SizedBox(height: AppSpacing.sm),
+                  CustomShimmer(width: 100, height: 10),
+                  SizedBox(height: AppSpacing.md),
+                  CustomShimmer(width: 120, height: 16),
+                  SizedBox(height: AppSpacing.md),
+                  Row(
                     children: [
-                      CustomShimmer(width: 150, height: 16),
-                      SizedBox(height: 6),
-                      CustomShimmer(width: 100, height: 12),
-                      SizedBox(height: 12),
-                      Row(
-                        children: [
-                          CustomShimmer(width: 60, height: 12),
-                          SizedBox(width: 8),
-                          CustomShimmer(width: 40, height: 16),
-                        ],
+                      CustomShimmer(width: 56, height: 18),
+                      Spacer(),
+                      CustomShimmer(
+                        width: 104,
+                        height: 38,
+                        borderRadius: AppRadius.pillAll,
                       ),
                     ],
                   ),
-                ),
-              ],
-            ),
-            SizedBox(height: 16),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                CustomShimmer(width: 120, height: 14),
-                CustomShimmer(
-                    width: 100,
-                    height: 36,
-                    borderRadius: BorderRadius.all(Radius.circular(18))),
-              ],
+                ],
+              ),
             ),
           ],
         ),
       ),
     );
   }
+}
 
-  Widget _buildProductCard(Medicine product) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.cardBackground,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.inputBorder, width: 1.0),
-      ),
-      child: Column(
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Product Image Mock Box
-              Container(
-                height: 80,
-                width: 80,
-                decoration: BoxDecoration(
-                  color: AppColors.disabled,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.inputBorder, width: 1),
-                ),
-                child: const Center(
-                  child: Icon(
-                    Icons.medication_rounded,
-                    size: 40,
-                    color: AppColors.secondaryBlue,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              // Product Details
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      product.name,
-                      style: GoogleFonts.montserrat(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      product.manufacturer,
-                      style: GoogleFonts.montserrat(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    // Price & Discount Row
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.baseline,
-                      textBaseline: TextBaseline.alphabetic,
-                      children: [
-                        Text(
-                          'MRP ₹${product.mrp.toStringAsFixed(2)}',
-                          style: GoogleFonts.montserrat(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                            color: AppColors.neutral,
-                            decoration: TextDecoration.lineThrough,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          '₹${product.price.toStringAsFixed(2)}',
-                          style: GoogleFonts.montserrat(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color:
-                                AppColors.secondaryBlue.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            product.discount,
-                            style: GoogleFonts.montserrat(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.secondaryBlue,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+/// Centered empty / error state, styled like the rest of the app.
+class _Message extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String body;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  const _Message({
+    required this.icon,
+    required this.title,
+    required this.body,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(AppSpacing.xl),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              height: 112,
+              width: 112,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    AppColors.brandGradientStart.withValues(alpha: 0.18),
+                    AppColors.brandGradientEnd.withValues(alpha: 0.28),
                   ],
                 ),
+                shape: BoxShape.circle,
               ),
-              // Favorite Heart Icon
-              GestureDetector(
-                onTap: () {
-                  setState(() {
-                    product.isFavorite = !product.isFavorite;
-                  });
-                },
-                child: Icon(
-                  product.isFavorite
-                      ? Icons.favorite_rounded
-                      : Icons.favorite_outline_rounded,
-                  color: product.isFavorite
-                      ? AppColors.accent
-                      : AppColors.neutral,
-                  size: 22,
+              child: Icon(icon, size: 52, color: AppColors.brandGreenDeep),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            Text(title, style: text.titleMedium, textAlign: TextAlign.center),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              body,
+              style: text.bodySmall,
+              textAlign: TextAlign.center,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+            ),
+            if (actionLabel != null && onAction != null) ...[
+              const SizedBox(height: AppSpacing.md),
+              OutlinedButton(
+                onPressed: onAction,
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(140, 44),
+                  side: const BorderSide(color: AppColors.brandTeal),
+                  shape: const StadiumBorder(),
+                ),
+                child: Text(
+                  actionLabel!,
+                  style: const TextStyle(color: AppColors.brandGreenDeep),
                 ),
               ),
             ],
-          ),
-          const SizedBox(height: 16),
-          // Delivery & Add to Cart Row
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                children: [
-                  const Icon(Icons.bolt_rounded,
-                      size: 18, color: AppColors.accent),
-                  const SizedBox(width: 4),
-                  Text(
-                    product.deliveryTime,
-                    style: GoogleFonts.montserrat(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.accent,
-                    ),
-                  ),
-                  if (product.rxRequired) ...[
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: AppColors.primary,
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(
-                            color: AppColors.secondaryBlue, width: 1),
-                      ),
-                      child: Text(
-                        'Rx Required',
-                        style: GoogleFonts.montserrat(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.secondaryTeal,
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-              // Add to Cart Button
-              Container(
-                height: 36,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                decoration: BoxDecoration(
-                  color: AppColors.secondaryBlue,
-                  borderRadius: BorderRadius.circular(18),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.secondaryBlue.withValues(alpha: 0.2),
-                      offset: const Offset(0, 3),
-                      blurRadius: 6,
-                    )
-                  ],
-                ),
-                child: Center(
-                  child: Text(
-                    'Add to Cart',
-                    style: GoogleFonts.montserrat(
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

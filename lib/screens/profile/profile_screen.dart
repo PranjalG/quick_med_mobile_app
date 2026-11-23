@@ -17,6 +17,7 @@ import 'package:quick_med/services/geocoding_service.dart';
 import 'package:quick_med/services/profile_service.dart';
 import 'package:quick_med/services/strings.dart';
 import 'package:quick_med/utils/prescription_upload_flow.dart';
+import 'package:quick_med/utils/profile_sync_messages.dart';
 import 'package:quick_med/utils/screen_size.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -62,10 +63,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
-                state.savedToServer
-                    ? 'Delivery address saved'
-                    : 'Saved on this phone only — we could not reach the '
-                        'server, so this address can\'t be used for orders yet.',
+                profileSyncProblem(state.syncStatus) ??
+                    'Delivery address saved',
               ),
               backgroundColor: state.savedToServer
                   ? AppColors.brandGreenDeep
@@ -89,6 +88,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
             final profile = _profileFrom(profileState);
             if (profile != null) _lastProfile = profile;
 
+            // No saved profile (none on the server or phone): still let the
+            // user add an address from here instead of a dead button.
+            final uid = AuthService.currentUserId;
+            final editable = profile ??
+                (uid != null && profileState is! ProfileLoading
+                    ? UserProfile(
+                        id: uid,
+                        name: '',
+                        phone: AuthService.currentUserPhone ?? '',
+                        email: '',
+                        kotaArea: '',
+                        addressDetail: '',
+                      )
+                    : null);
+
             return RefreshIndicator(
               color: AppColors.brandTeal,
               backgroundColor: AppColors.white,
@@ -110,9 +124,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       child: _DeliveryCard(
                         profile: profile,
                         isSaving: isSaving,
-                        onEdit: profile == null || isSaving
+                        onEdit: editable == null || isSaving
                             ? null
-                            : () => _openEditSheet(context, profile),
+                            : () => _openEditSheet(context, editable),
                       ),
                     ),
                   ),

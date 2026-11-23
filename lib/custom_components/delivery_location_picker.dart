@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:quick_med/services/geocoding_service.dart';
+import 'package:quick_med/services/maps_config.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:quick_med/services/app_colors.dart';
 import 'package:quick_med/services/app_text_styles.dart';
@@ -10,7 +12,22 @@ import 'package:quick_med/utils/map_gesture_utils.dart';
 import 'package:quick_med/utils/screen_size.dart';
 
 /// Kota city center — default map pin before GPS is set.
-const LatLng kotaDefaultCenter = LatLng(25.1764, 75.8362);
+const LatLng kotaDefaultCenter =
+    LatLng(kotaCenterLatitude, kotaCenterLongitude);
+
+/// Box around the Kota delivery radius (25 km ≈ 0.225° latitude and
+/// ≈ 0.25° longitude at Kota's latitude). The camera cannot leave it, so the
+/// map only ever shows Kota.
+final LatLngBounds kotaMapBounds = LatLngBounds(
+  southwest: const LatLng(24.95, 75.59),
+  northeast: const LatLng(25.40, 76.08),
+);
+
+/// Zoom 11 frames the whole city; below that the bounds box looks empty.
+const MinMaxZoomPreference kotaZoomLimits = MinMaxZoomPreference(11, 20);
+
+const String _outsideKotaMessage =
+    'We deliver only within Kota. Place the pin inside the city.';
 
 class DeliveryLocationPicker extends StatefulWidget {
   final double? latitude;
@@ -46,10 +63,20 @@ class _DeliveryLocationPickerState extends State<DeliveryLocationPicker> {
   bool _resolving = false;
   ResolvedAddress? _resolved;
 
+  /// `null` while checking; `false` when no real Maps API key is built in.
+  bool? _mapsAvailable;
+
+  /// Bumped to rebuild the marker after a rejected drag, so it snaps back to
+  /// the last valid spot instead of staying where it was dropped.
+  int _markerRevision = 0;
+
   @override
   void initState() {
     super.initState();
     if (_hasPin) _scheduleAddressLookup(delay: Duration.zero);
+    MapsConfig.isApiKeyConfigured().then((available) {
+      if (mounted) setState(() => _mapsAvailable = available);
+    });
   }
 
   @override
@@ -161,6 +188,17 @@ class _DeliveryLocationPickerState extends State<DeliveryLocationPicker> {
         ),
       );
 
+      if (!GeocodingService.isInDeliveryArea(
+        position.latitude,
+        position.longitude,
+      )) {
+        setState(() {
+          _locationError = 'You seem to be outside Kota. We deliver only '
+              'within Kota — place the pin on your delivery address instead.';
+        });
+        return;
+      }
+
       final latLng = LatLng(position.latitude, position.longitude);
       widget.onLocationChanged(latLng);
       await _syncCameraToPin(animated: true);
@@ -176,21 +214,125 @@ class _DeliveryLocationPickerState extends State<DeliveryLocationPicker> {
     }
   }
 
-  void _onMapTap(LatLng latLng) {
+  /// Accepts a pin only inside the Kota delivery area.
+  bool _trySetPin(LatLng latLng) {
+    if (!GeocodingService.isInDeliveryArea(latLng.latitude, latLng.longitude)) {
+      setState(() => _locationError = _outsideKotaMessage);
+      return false;
+    }
     setState(() => _locationError = null);
     widget.onLocationChanged(latLng);
+    return true;
+  }
+
+  void _onMapTap(LatLng latLng) => _trySetPin(latLng);
+
+  void _onMarkerDragEnd(LatLng latLng) {
+    if (!_trySetPin(latLng)) {
+      // Snap the marker back to the last accepted position.
+      setState(() => _markerRevision++);
+    }
   }
 
   Set<Marker> _buildMarkers() {
     if (!_hasPin) return {};
     return {
       Marker(
-        markerId: const MarkerId('delivery'),
+        markerId: MarkerId('delivery_$_markerRevision'),
         position: _pin,
         draggable: true,
-        onDragEnd: widget.onLocationChanged,
+        onDragEnd: _onMarkerDragEnd,
       ),
     };
+  }
+
+  Widget _buildMap(BuildContext context, double height) {
+    final available = _mapsAvailable;
+    if (available == null) {
+      return Container(
+        height: height,
+        color: AppColors.cardBackground,
+        alignment: Alignment.center,
+        child: const CircularProgressIndicator(color: AppColors.brandTeal),
+      );
+    }
+    if (!available) return _buildMapUnavailable(context, height);
+
+    return SizedBox(
+      height: height,
+      width: double.infinity,
+      child: GoogleMap(
+        gestureRecognizers: mapScrollGestures,
+        initialCameraPosition: CameraPosition(
+          target: _pin,
+          zoom: _hasPin ? 16 : 12,
+        ),
+        cameraTargetBounds: CameraTargetBounds(kotaMapBounds),
+        minMaxZoomPreference: kotaZoomLimits,
+        onMapCreated: (controller) async {
+          _mapController = controller;
+          await _syncCameraToPin(animated: false);
+        },
+        onTap: _onMapTap,
+        markers: _buildMarkers(),
+        myLocationButtonEnabled: false,
+        myLocationEnabled: false,
+        zoomControlsEnabled: true,
+        zoomGesturesEnabled: true,
+        scrollGesturesEnabled: true,
+        rotateGesturesEnabled: false,
+        tiltGesturesEnabled: false,
+        compassEnabled: false,
+        mapToolbarEnabled: false,
+      ),
+    );
+  }
+
+  Widget _buildMapUnavailable(BuildContext context, double height) {
+    return Container(
+      height: height,
+      width: double.infinity,
+      padding: EdgeInsets.all(context.fs(20)),
+      decoration: BoxDecoration(
+        color: AppColors.cardBackground,
+        border: Border.all(color: AppColors.inputBorder),
+        borderRadius: BorderRadius.circular(context.fs(16)),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            Icons.map_outlined,
+            size: context.fs(40),
+            color: AppColors.brandTeal,
+          ),
+          SizedBox(height: context.fs(10)),
+          Text(
+            'Map preview unavailable',
+            textAlign: TextAlign.center,
+            style: AppTextStyles.body(context).copyWith(
+              color: AppColors.textPrimary,
+              fontWeight: FontWeight.w700,
+              fontSize: context.fs(15),
+            ),
+          ),
+          SizedBox(height: context.fs(4)),
+          Text(
+            kDebugMode
+                ? 'Add google.maps.apiKey to android/local.properties and '
+                    'rebuild to show the Kota map.'
+                : 'You can still pin your delivery spot with '
+                    '"Use my current location" below.',
+            textAlign: TextAlign.center,
+            style: AppTextStyles.body(context).copyWith(
+              color: AppColors.textSecondary,
+              fontSize: context.fs(12),
+              height: 1.35,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildPinAddress(BuildContext context) {
@@ -289,7 +431,9 @@ class _DeliveryLocationPickerState extends State<DeliveryLocationPicker> {
         ),
         SizedBox(height: context.fs(6)),
         Text(
-          'Drag the map to move around. Tap to place the pin, or drag the pin to adjust.',
+          _mapsAvailable == false
+              ? 'Use your current location to pin where we should deliver in Kota.'
+              : 'The map shows Kota. Tap to place the pin, or drag it to adjust.',
           style: AppTextStyles.body(context).copyWith(
             color: AppColors.textSecondary,
             fontSize: context.fs(13),
@@ -299,32 +443,7 @@ class _DeliveryLocationPickerState extends State<DeliveryLocationPicker> {
         SizedBox(height: context.fs(12)),
         ClipRRect(
           borderRadius: BorderRadius.circular(context.fs(16)),
-          child: SizedBox(
-            height: mapHeight,
-            width: double.infinity,
-            child: GoogleMap(
-              gestureRecognizers: mapScrollGestures,
-              initialCameraPosition: CameraPosition(
-                target: _pin,
-                zoom: _hasPin ? 16 : 12,
-              ),
-              onMapCreated: (controller) async {
-                _mapController = controller;
-                await _syncCameraToPin(animated: false);
-              },
-              onTap: _onMapTap,
-              markers: _buildMarkers(),
-              myLocationButtonEnabled: false,
-              myLocationEnabled: false,
-              zoomControlsEnabled: true,
-              zoomGesturesEnabled: true,
-              scrollGesturesEnabled: true,
-              rotateGesturesEnabled: false,
-              tiltGesturesEnabled: false,
-              compassEnabled: false,
-              mapToolbarEnabled: false,
-            ),
-          ),
+          child: _buildMap(context, mapHeight),
         ),
         SizedBox(height: context.fs(10)),
         if (_hasPin) ...[
@@ -358,7 +477,9 @@ class _DeliveryLocationPickerState extends State<DeliveryLocationPicker> {
           ],
         ] else
           Text(
-            'No pin yet — use GPS or tap the map.',
+            _mapsAvailable == false
+                ? 'No pin yet — use your current location.'
+                : 'No pin yet — use your current location or tap the map.',
             style: AppTextStyles.body(context).copyWith(
               color: AppColors.textSecondary,
               fontSize: context.fs(13),

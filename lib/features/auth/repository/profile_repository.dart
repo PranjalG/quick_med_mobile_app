@@ -16,6 +16,9 @@ class ProfileRepository {
     required String phone,
   }) async {
     try {
+      // Creates the row on first login only. ignoreDuplicates makes this
+      // ON CONFLICT DO NOTHING, so a returning user's saved area is not
+      // reset to the "Kota" placeholder on every login.
       await _client.from('profiles').upsert(
         {
           'id': uid,
@@ -23,6 +26,7 @@ class ProfileRepository {
           'kota_area': defaultCity,
         },
         onConflict: 'id',
+        ignoreDuplicates: true,
       );
     } on PostgrestException catch (error, stack) {
       // Surface the real Postgres/RLS reason during development instead of

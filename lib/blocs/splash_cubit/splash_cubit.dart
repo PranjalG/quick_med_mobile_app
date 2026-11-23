@@ -17,7 +17,11 @@ class SplashCubit extends Cubit<SplashState> {
     final userId = AuthService.currentUserId;
     if (userId != null) {
       try {
-        await SupabaseAuthBridge.syncSessionFromFirebase(forceRefresh: true);
+        // Best effort: a token refresh hiccup must not decide where the user
+        // lands. fetchProfile falls back to the phone's copy on its own.
+        try {
+          await SupabaseAuthBridge.syncSessionFromFirebase(forceRefresh: true);
+        } catch (_) {}
         final profile = await _profileService.fetchProfile(userId);
         final profileComplete = isProfileComplete(profile);
         if (profileComplete) {

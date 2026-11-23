@@ -1,7 +1,25 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+/// Whether a profile change reached Supabase, and if not, why.
+enum ProfileSyncStatus {
+  /// Everything is on the server.
+  synced,
+
+  /// The phone could not reach Supabase (no internet, DNS, timeout).
+  offline,
+
+  /// Supabase was reached but rejected the change because the database is not
+  /// fully set up (missing column or missing permission — migrations 011/013).
+  serverSetupIncomplete,
+
+  /// Any other server error.
+  failed,
+}
 
 class UserProfile {
   final String id;
@@ -93,24 +111,48 @@ class UserProfile {
 class ProfileService {
   final SupabaseClient _client = Supabase.instance.client;
 
-  File _getLocalFile(String userId) {
-    final tempDir = Directory.systemTemp;
-    return File('${tempDir.path}/quick_med_profile_$userId.json');
+  /// Columns added by migration 011. Older databases do not have them.
+  static const List<String> _coordinateColumns = [
+    'address_latitude',
+    'address_longitude',
+  ];
+
+  String _fileName(String userId) => 'quick_med_profile_$userId.json';
+
+  /// App-private storage that Android does not clear on its own. The old
+  /// location (the temp/code_cache folder) can be wiped by the OS at any time,
+  /// which made the app forget the profile and re-run setup.
+  Future<File> _getLocalFile(String userId) async {
+    final dir = await getApplicationSupportDirectory();
+    return File('${dir.path}/${_fileName(userId)}');
   }
 
-  /// Local-cache key marking edits that have not reached Supabase yet.
+  File _legacyLocalFile(String userId) =>
+      File('${Directory.systemTemp.path}/${_fileName(userId)}');
+
+  /// Local-cache key marking edits that have not fully reached Supabase yet.
   static const String _pendingSyncKey = '_pending_sync';
+
+  /// Uploads a profile edit that is saved on the phone but not yet on the
+  /// server. Returns [ProfileSyncStatus.synced] when nothing is pending.
+  Future<ProfileSyncStatus> syncPending(String userId) async {
+    final local = await _readLocal(userId);
+    if (local == null || !local.pendingSync) return ProfileSyncStatus.synced;
+
+    final status = await _upsertRemote(local.profile);
+    if (status == ProfileSyncStatus.synced) await _saveLocal(local.profile);
+    return status;
+  }
 
   Future<UserProfile?> fetchProfile(String userId) async {
     final local = await _readLocal(userId);
 
-    // An edit that never reached the server must not be overwritten by the
-    // older server row. Retry the upload; if it still fails, keep showing the
-    // phone's copy.
+    // An edit that never fully reached the server must not be overwritten by
+    // the older server row. Retry the upload; until it fully succeeds, keep
+    // showing the phone's copy.
     if (local != null && local.pendingSync) {
-      final synced = await _upsertRemote(local.profile);
-      if (!synced) return local.profile;
-      await _saveLocal(local.profile);
+      final status = await syncPending(userId);
+      if (status != ProfileSyncStatus.synced) return local.profile;
     }
 
     try {
@@ -134,48 +176,99 @@ class ProfileService {
 
   /// Saves on the phone first, then to Supabase.
   ///
-  /// Returns `true` when Supabase accepted the change. On `false` the profile
-  /// is still kept on the phone (and retried on the next [fetchProfile]), but
-  /// server-side features such as placing an order cannot see it yet.
-  Future<bool> saveProfile(UserProfile profile) async {
+  /// Anything other than [ProfileSyncStatus.synced] means the profile is kept
+  /// on the phone and retried later ([syncPending]), but server features such
+  /// as placing an order cannot see the change yet.
+  Future<ProfileSyncStatus> saveProfile(UserProfile profile) async {
     await _saveLocal(profile, pendingSync: true);
-    final synced = await _upsertRemote(profile);
-    if (synced) await _saveLocal(profile);
-    return synced;
+    final status = await _upsertRemote(profile);
+    if (status == ProfileSyncStatus.synced) await _saveLocal(profile);
+    return status;
   }
 
-  Future<bool> _upsertRemote(UserProfile profile) async {
+  Future<ProfileSyncStatus> _upsertRemote(UserProfile profile) async {
+    final json = profile.toJson();
     try {
-      await _client.from('profiles').upsert(profile.toJson());
+      await _client.from('profiles').upsert(json);
       debugPrint('Profile successfully saved to Supabase');
-      return true;
+      return ProfileSyncStatus.synced;
     } on PostgrestException catch (e) {
-      final missingColumn = e.code == 'PGRST204';
+      // A database without migration 011 rejects the whole row because of the
+      // map-pin columns. Save everything else (name, area, street) so the
+      // server still knows setup is done; the pin stays pending on the phone.
+      final missingPinColumn = e.code == 'PGRST204' &&
+          _coordinateColumns.any((c) => e.message.contains(c));
+      if (missingPinColumn) {
+        debugPrint(
+          'profiles is missing the map-pin columns — apply '
+          'supabase/migrations/013_firebase_anon_access.sql. '
+          'Saving the rest of the profile without them.',
+        );
+        try {
+          await _client.from('profiles').upsert(
+                {...json}
+                  ..removeWhere((k, _) => _coordinateColumns.contains(k)),
+              );
+        } catch (retry) {
+          debugPrint(
+              'Supabase saveProfile retry failed, kept on device: $retry');
+          return _classify(retry);
+        }
+        return ProfileSyncStatus.serverSetupIncomplete;
+      }
       debugPrint(
-        'Supabase saveProfile failed, kept on device: ${e.message}'
-        '${missingColumn ? ' — the profiles table is missing a column; apply '
-            'supabase/migrations/011_profile_address_coordinates.sql' : ''}',
+        'Supabase saveProfile failed, kept on device: '
+        '${e.code} ${e.message}',
       );
-      return false;
+      return _classify(e);
     } catch (e) {
       debugPrint('Supabase saveProfile failed, kept on device: $e');
-      return false;
+      return _classify(e);
     }
+  }
+
+  ProfileSyncStatus _classify(Object error) {
+    if (error is PostgrestException) {
+      final code = error.code ?? '';
+      // PGRST204: unknown column. 42501: permission / RLS. 42703: undefined
+      // column. All mean the database is behind the app's migrations.
+      if (code == 'PGRST204' || code == '42501' || code == '42703') {
+        return ProfileSyncStatus.serverSetupIncomplete;
+      }
+      return ProfileSyncStatus.failed;
+    }
+    // No HTTP response at all: DNS failure, no connection, timeout. Supabase
+    // wraps socket errors in http's ClientException, which this package does
+    // not depend on directly, so match it by its text as well.
+    final text = error.toString();
+    if (error is SocketException ||
+        error is TimeoutException ||
+        error is HandshakeException ||
+        text.contains('SocketException') ||
+        text.contains('ClientException') ||
+        text.contains('Failed host lookup')) {
+      return ProfileSyncStatus.offline;
+    }
+    return ProfileSyncStatus.failed;
   }
 
   Future<({UserProfile profile, bool pendingSync})?> _readLocal(
     String userId,
   ) async {
     try {
-      final file = _getLocalFile(userId);
-      if (await file.exists()) {
-        final content = await file.readAsString();
-        final json = jsonDecode(content) as Map<String, dynamic>;
-        return (
-          profile: UserProfile.fromJson(json),
-          pendingSync: json[_pendingSyncKey] == true,
-        );
+      var file = await _getLocalFile(userId);
+      if (!await file.exists()) {
+        // Pick up a profile cached at the old temp-folder location.
+        final legacy = _legacyLocalFile(userId);
+        if (!await legacy.exists()) return null;
+        file = legacy;
       }
+      final content = await file.readAsString();
+      final json = jsonDecode(content) as Map<String, dynamic>;
+      return (
+        profile: UserProfile.fromJson(json),
+        pendingSync: json[_pendingSyncKey] == true,
+      );
     } catch (e) {
       debugPrint('Failed to read local profile: $e');
     }
@@ -187,7 +280,7 @@ class ProfileService {
     bool pendingSync = false,
   }) async {
     try {
-      final file = _getLocalFile(profile.id);
+      final file = await _getLocalFile(profile.id);
       await file.writeAsString(
         jsonEncode({...profile.toJson(), _pendingSyncKey: pendingSync}),
       );
